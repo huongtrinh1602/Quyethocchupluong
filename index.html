@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Bé Học Toán - Nối Số Và Lượng</title>
+    <style>
+        * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: linear-gradient(135deg, #f0f4ff, #fff0f5);
+            margin: 0; padding: 10px;
+            display: flex; justify-content: center; align-items: center; 
+            min-height: 100vh;
+        }
+        
+        .game-card {
+            background: white; border-radius: 32px; border: 5px solid #ffeb3b;
+            padding: 15px; width: 100%; max-width: 500px; 
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+            text-align: center;
+            position: relative;
+        }
+
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .score { background: #fff0f3; padding: 6px 16px; border-radius: 20px; color: #ff5964; border: 2px solid #ffccd5; font-weight: bold; font-size: 1rem; }
+        .badge { color: #2ec4b6; font-size: 1rem; background: #e6f9f8; padding: 6px 16px; border-radius: 20px; font-weight: bold; }
+        
+        /* Khung chứa layout bài tập nối */
+        .game-area {
+            position: relative;
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-bottom: 15px;
+        }
+
+        /* Lớp canvas vẽ nét nối nằm ẩn dưới các ô nút bấm */
+        #connection-canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+        
+        .column { display: flex; flex-direction: column; gap: 12px; z-index: 2; }
+        .side-column { width: 38%; } /* 2 cột hình hai bên */
+        .center-column { width: 20%; justify-content: center; gap: 18px; } /* Cột số ở giữa */
+        
+        /* Ô chứa hình ảnh động vật cây cỏ */
+        .item {
+            background: #ffffff; border: 3px solid #cbd5e1; border-radius: 18px;
+            padding: 8px 4px; min-height: 85px; display: flex; justify-content: center;
+            align-items: center; cursor: pointer; transition: all 0.1s;
+            box-shadow: 0 4px 0 #cbd5e1;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Lưới icon 3 cột ngăn nắp chống tràn ô khi lên phạm vi 20 */
+        .icon-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr); 
+            gap: 3px;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+        }
+        .icon-grid span {
+            display: inline-block;
+            text-align: center;
+            font-size: 1.3rem;
+            animation: bounce 0.6s ease infinite alternate;
+        }
+        .icon-grid.small-icons span { font-size: 1rem !important; }
+
+        /* Các nút tròn chứa con số ở giữa */
+        .number-circle {
+            width: 55px; height: 55px;
+            background: #ffffff; border: 3px solid #cbd5e1; border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 1.8rem; font-weight: bold; color: #334155;
+            cursor: pointer; box-shadow: 0 4px 0 #cbd5e1;
+            margin: 0 auto; transition: all 0.1s;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Trạng thái khi bé chạm chọn vào ô */
+        .item.selected, .number-circle.selected {
+            border-color: #3b82f6 !important;
+            background: #eff6ff !important;
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #3b82f6 !important;
+        }
+        
+        /* Trạng thái khi đã nối chính xác */
+        .item.matched, .number-circle.matched {
+            border-color: #22c55e !important;
+            background: #f0fdf4 !important;
+            pointer-events: none;
+            box-shadow: none !important;
+        }
+
+        /* Nút qua bài mới to rõ */
+        .btn-next {
+            background-color: #ec4899; color: white; border: none; font-size: 1.2rem;
+            font-weight: bold; padding: 12px 0; width: 100%; border-radius: 20px; cursor: pointer;
+            box-shadow: 0 5px 0 #be185d; transition: all 0.1s;
+            -webkit-tap-highlight-color: transparent;
+            display: none; z-index: 10; position: relative;
+        }
+        .btn-next:active { transform: translateY(4px); box-shadow: 0 1px 0 #be185d; }
+
+        @keyframes bounce {
+            from { transform: translateY(0); }
+            to { transform: translateY(-2px); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-card">
+    <div class="header">
+        <div class="score">⭐ ĐIỂM: <span id="score">0</span></div>
+        <div class="badge">NỐI SỐ LƯỢNG 📊</div>
+    </div>
+
+    <div class="game-area">
+        <canvas id="connection-canvas"></canvas>
+
+        <div class="column side-column" id="left-col"></div>
+
+        <div class="column center-column" id="center-col"></div>
+
+        <div class="column side-column" id="right-col"></div>
+    </div>
+
+    <button class="btn-next" id="next-btn" onclick="nextRound()">BÀI TIẾP THEO ➔</button>
+</div>
+
+<script>
+    let score = 0;
+    let selectedItem = null; // Lưu phần tử hình ảnh hoặc số đang được chọn
+    let audioCtx = null;
+    let matchedPairs = 0; // Đếm đủ 4 cặp nối đúng để hiện nút qua bài
+    
+    // Hệ thống màu sắc ngẫu nhiên sắc nét cho các đường nối kẻ vẽ Canvas
+    const lineColors = ['#ff5964', '#35a7ff', '#38b000', '#ffb703'];
+
+    const emojiPool = [
+        '🦁', '🐯', '🐵', '🦊', '🐰', '🐼', '🐷', '🐔', '🐤', '🐮',
+        '🐟', '🐙', '🐬', '🦀', '🐠', '🐢', '🍎', '🍓', '🍋', '🍉',
+        '🍒', '🌻', '🚗', '🧸', '🎈', '🍬', '🍦', '🍩', '🎄', '✈️'
+    ];
+
+    function initAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    function playTingTing() {
+        initAudio(); let now = audioCtx.currentTime;
+        let osc1 = audioCtx.createOscillator(); let gain1 = audioCtx.createGain();
+        osc1.frequency.setValueAtTime(587.33, now); gain1.gain.setValueAtTime(0.2, now);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+        osc1.connect(gain1); gain1.connect(audioCtx.destination); osc1.start(now); osc1.stop(now + 0.15);
+
+        let osc2 = audioCtx.createOscillator(); let gain2 = audioCtx.createGain();
+        osc2.frequency.setValueAtTime(880, now + 0.08); gain2.gain.setValueAtTime(0.2, now + 0.08);
+        gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+        osc2.connect(gain2); gain2.connect(audioCtx.destination); osc2.start(now + 0.08); osc2.stop(now + 0.25);
+    }
+
+    function playOO() {
+        initAudio(); let now = audioCtx.currentTime;
+        let osc1 = audioCtx.createOscillator(); let gain1 = audioCtx.createGain();
+        osc1.type = 'triangle'; osc1.frequency.setValueAtTime(180, now); gain1.gain.setValueAtTime(0.3, now);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+        osc1.connect(gain1); gain1.connect(audioCtx.destination); osc1.start(now); osc1.stop(now + 0.15);
+
+        let osc2 = audioCtx.createOscillator(); let gain2 = audioCtx.createGain();
+        osc2.type = 'triangle'; osc2.frequency.setValueAtTime(150, now + 0.08); gain2.gain.setValueAtTime(0.3, now + 0.08);
+        gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+        osc2.connect(gain2); gain2.connect(audioCtx.destination); osc2.start(now + 0.08); osc2.stop(now + 0.3);
+    }
+
+    function generateGridHtml(num, icon) {
+        let isSmall = num > 9 ? 'small-icons' : '';
+        let html = `<div class="icon-grid ${isSmall}">`;
+        for (let i = 0; i < num; i++) html += `<span>${icon}</span>`;
+        html += `</div>`;
+        return html;
+    }
+
+    function initGame() {
+        matchedPairs = 0;
+        selectedItem = null;
+        document.getElementById('next-btn').style.display = 'none';
+        
+        // Xóa sạch nét vẽ cũ trên Canvas
+        const canvas = document.getElementById('connection-canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 1. Tạo 4 giá trị số ngẫu nhiên không trùng nhau trong phạm vi 1-20
+        let numbers = [];
+        while (numbers.length < 4) {
+            let n = Math.floor(Math.random() * 20) + 1;
+            if (!numbers.includes(n)) numbers.push(n);
+        }
+
+        // Trộn kho icon vật phẩm độc lập
+        let shuffledIcons = [...emojiPool].sort(() => Math.random() - 0.5);
+
+        // Chia 4 số thành 2 nhóm: 2 ô bên trái và 2 ô bên phải
+        let leftNums = [numbers[0], numbers[1]];
+        let rightNums = [numbers[2], numbers[3]];
+
+        let leftHtml = leftNums.map((num, i) => `<div class="item" data-id="${num}" data-type="quantity" onclick="handleClick(this)">${generateGridHtml(num, shuffledIcons[i])}</div>`).join('');
+        let rightHtml = rightNums.map((num, i) => `<div class="item" data-id="${num}" data-type="quantity" onclick="handleClick(this)">${generateGridHtml(num, shuffledIcons[i+2])}</div>`).join('');
+        
+        // Trộn ngẫu nhiên vị trí hiển thị của 4 nút số ở giữa dòng dọc
+        let centerNums = [...numbers].sort(() => Math.random() - 0.5);
+        let centerHtml = centerNums.map(num => `<div class="number-circle" data-id="${num}" data-type="number" onclick="handleClick(this)">${num}</div>`).join('');
+
+        document.getElementById('left-col').innerHTML = leftHtml;
+        document.getElementById('right-col').innerHTML = rightHtml;
+        document.getElementById('center-col').innerHTML = centerHtml;
+
+        // Cập nhật lại độ phân giải chính xác cho khung vẽ Canvas nền
+        setTimeout(resizeCanvas, 100);
+    }
+
+    function resizeCanvas() {
+        const canvas = document.getElementById('connection-canvas');
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = rect.width;
+        canvas.height = rect.height;
+    }
+
+    function handleClick(el) {
+        initAudio();
+        if (el.classList.contains('matched')) return;
+
+        // Nếu bấm lại vào chính ô đang chọn -> Bỏ chọn
+        if (el.classList.contains('selected')) {
+            el.classList.remove('selected');
+            selectedItem = null;
+            return;
+        }
+
+        if (!selectedItem) {
+            el.classList.add('selected');
+            selectedItem = el;
+        } else {
+            // Kiểm tra xem bé có bấm chuẩn 1 ô Số kết hợp với 1 ô Lượng hay không
+            if (selectedItem.dataset.type !== el.dataset.type) {
+                if (selectedItem.dataset.id === el.dataset.id) {
+                    // NỐI CHÍNH XÁC
+                    selectedItem.classList.remove('selected'); selectedItem.classList.add('matched');
+                    el.classList.remove('selected'); el.classList.add('matched');
+                    
+                    drawConnection(selectedItem, el, lineColors[matchedPairs]);
+                    
+                    score += 10;
+                    document.getElementById('score').innerText = score;
+                    playTingTing();
+                    matchedPairs++;
+
+                    if (matchedPairs === 4) {
+                        document.getElementById('next-btn').style.display = 'block';
+                    }
+                } else {
+                    // NỐI SAI
+                    playOO();
+                    let firstSelected = selectedItem;
+                    el.classList.add('selected');
+                    setTimeout(() => {
+                        firstSelected.classList.remove('selected');
+                        el.classList.remove('selected');
+                    }, 250);
+                }
+                selectedItem = null;
+            } else {
+                // Thay đổi lựa chọn nếu bé bấm cùng 1 loại ô (Ví dụ bấm liên tiếp 2 ô số)
+                selectedItem.classList.remove('selected');
+                el.classList.add('selected');
+                selectedItem = el;
+            }
+        }
+    }
+
+    // Hàm đo đạc tọa độ HTML để vẽ đường thẳng Canvas nối tâm điểm 2 ô bấm chính xác
+    function drawConnection(el1, el2, color) {
+        const canvas = document.getElementById('connection-canvas');
+        const ctx = canvas.getContext('2d');
+        const canvasRect = canvas.getBoundingClientRect();
+
+        const rect1 = el1.getBoundingClientRect();
+        const rect2 = el2.getBoundingClientRect();
+
+        const x1 = rect1.left + rect1.width / 2 - canvasRect.left;
+        const y1 = rect1.top + rect1.height / 2 - canvasRect.top;
+        const x2 = rect2.left + rect2.width / 2 - canvasRect.left;
+        const y2 = rect2.top + rect2.height / 2 - canvasRect.top;
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.shadowBlur = 4;
+        ctx.shadowColor = 'rgba(0,0,0,0.15)';
+        ctx.stroke();
+    }
+
+    function nextRound() { initGame(); }
+
+    window.addEventListener('resize', () => {
+        // Bảo toàn các nét vẽ khi giao diện xoay hoặc co giãn màn hình
+        initGame(); 
+    });
+
+    // Khởi động trò chơi lần đầu tiên
+    initGame();
+</script>
+</body>
+</html>
